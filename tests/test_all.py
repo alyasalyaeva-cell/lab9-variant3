@@ -1,117 +1,93 @@
 import subprocess
-import requests
-import rust_processor
-import time
-import struct
+import socket
 import json
-import pytest
+import os
+import rust_math
+import time
 
-class TestGoServer:
-    """Тесты для Go HTTP сервера"""
+# ========== ТЕСТ ЗАДАНИЯ 3: Go subprocess ==========
+def test_go_subprocess():
+    print("\n1. ТЕСТ ЗАДАНИЯ 3: Go подпроцесс")
+    go_exe = os.path.abspath("../go-server/calculator.exe")
     
-    def test_go_process_binary(self):
-        """Тест отправки бинарных данных в Go сервер"""
-        # Тестовые данные
-        test_data = bytes([10, 20, 30, 40, 50])
-        
-        try:
-            # Отправляем на обработку
-            response = requests.post(
-                "http://localhost:8080/process",
-                data=test_data,
-                headers={"Content-Type": "application/octet-stream"},
-                timeout=5
-            )
-            
-            assert response.status_code == 202
-            # Получаем ID задачи (8 байт, little-endian)
-            task_id = struct.unpack("<Q", response.content)[0]
-            assert task_id > 0
-            
-            # Ждём обработки
-            time.sleep(3)
-            
-            # Получаем результат
-            result = requests.get(f"http://localhost:8080/result?id={task_id}", timeout=5)
-            assert result.status_code == 200
-            
-            # Проверяем что данные изменились (инверсия битов)
-            assert result.content != test_data
-            print(f"Go test passed: {test_data} -> {result.content}")
-            
-        except requests.exceptions.ConnectionError:
-            pytest.skip("Go server is not running. Start it with: cd go-server && go run main.go")
+    # Тестовые данные
+    test_data = {"values": [10, 20, 30, 40, 50]}
+    
+    proc = subprocess.Popen(
+        [go_exe],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE
+    )
+    
+    out, err = proc.communicate(json.dumps(test_data).encode())
+    
+    if err:
+        print(f"Ошибка: {err.decode()}")
+    
+    result = json.loads(out)
+    expected_sum = sum(test_data["values"])
+    
+    assert result["sum"] == expected_sum
+    print(f"✅ Go подпроцесс: {test_data['values']} -> сумма {result['sum']}")
 
-class TestRustModule:
-    """Тесты для Rust модуля"""
+# ========== ТЕСТ ЗАДАНИЯ 5: TCP клиент ==========
+def test_tcp_client():
+    print("\n2. ТЕСТ ЗАДАНИЯ 5: TCP клиент")
     
-    def test_invert_bytes(self):
-        """Тест функции инверсии битов"""
-        test_data = bytes([1, 2, 3, 4, 5])
-        result = rust_processor.invert_bytes(test_data)
+    # Проверяем, запущен ли TCP сервер
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.connect(('localhost', 9000))
         
-        assert isinstance(result, bytes)
-        assert len(result) == len(test_data)
-        assert result != test_data
+        # Отправляем числа
+        message = "10 20 30 40 50"
+        sock.send(message.encode())
         
-        # Проверяем правильность инверсии
-        expected = bytes([~b & 0xFF for b in test_data])
+        # Получаем ответ
+        response = sock.recv(1024).decode()
+        sock.close()
+        
+        print(f"   Отправлено: {message}")
+        print(f"   Получено: {response.strip()}")
+        print("✅ TCP тест выполнен (сервер должен быть запущен)")
+    except ConnectionRefusedError:
+        print("❌ TCP сервер не запущен. Запустите: cd go-server && calculator.exe tcp")
+
+# ========== ТЕСТ ЗАДАНИЯ 8: Rust модуль ==========
+def test_rust_module():
+    print("\n3. ТЕСТ ЗАДАНИЯ 8: Rust модуль")
+    
+    # Тест Фибоначчи
+    fib_tests = [(0, 0), (1, 1), (10, 55), (20, 6765)]
+    for n, expected in fib_tests:
+        result = rust_math.fibonacci(n)
         assert result == expected
-        print(f"Rust invert_bytes test passed")
+        print(f"   fibonacci({n}) = {result} ✅")
     
-    def test_find_primes(self):
-        """Тест поиска простых чисел"""
-        primes = rust_processor.find_primes(20)
-        expected = [2, 3, 5, 7, 11, 13, 17, 19]
-        assert primes == expected
-        print(f"Rust find_primes test passed")
+    # Тест простых чисел
+    prime_tests = [(2, True), (17, True), (4, False), (25, False)]
+    for n, expected in prime_tests:
+        result = rust_math.is_prime(n)
+        assert result == expected
+        print(f"   is_prime({n}) = {result} ✅")
     
-    def test_data_processor_class(self):
-        """Тест класса DataProcessor из Rust"""
-        processor = rust_processor.DataProcessor()
-        assert processor.get_count() == 0
-        
-        test_data = bytes([10, 20, 30])
-        result1 = processor.process(test_data)
-        result2 = processor.process(test_data)
-        
-        assert processor.get_count() == 2
-        assert result1 != test_data
-        assert result1 == result2  # Должны быть одинаковыми
-        print(f"Rust class test passed")
+    # Тест НОД
+    gcd_tests = [((48, 18), 6), ((100, 35), 5), ((17, 19), 1)]
+    for (a, b), expected in gcd_tests:
+        result = rust_math.gcd(a, b)
+        assert result == expected
+        print(f"   gcd({a}, {b}) = {result} ✅")
 
-class TestGoSubprocess:
-    """Тест вызова Go бинаря как подпроцесса"""
-    
-    def test_go_subprocess_json(self):
-        proc = subprocess.Popen(
-            ["C:\\Users\\User\\lab9-variant3\\go-server\\go-server.exe"],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            cwd="C:\\Users\\User\\lab9-variant3\\go-server"
-        )
-        
-        # Отправляем JSON
-        input_data = json.dumps({"numbers": [1, 2, 3, 4, 5]}).encode()
-        output, error = proc.communicate(input_data)
-        
-        if error:
-            print(f"Go error: {error.decode()}")
-        
-        # Проверяем результат
-        result = json.loads(output)
-        assert result["sum"] == 55  # 1+4+9+16+25 = 55
-        print(f"Go subprocess test passed: {result}")
-
+# ========== ЗАПУСК ВСЕХ ТЕСТОВ ==========
 if __name__ == "__main__":
-    # Ручной запуск тестов
-    print("=== Testing Go Subprocess ===")
-    test_sub = TestGoSubprocess()
-    test_sub.test_go_subprocess_json()
+    print("=" * 60)
+    print("ТЕСТИРОВАНИЕ ВАРИАНТА 3")
+    print("=" * 60)
     
-    print("\n=== Testing Rust Module ===")
-    test_rust = TestRustModule()
-    test_rust.test_invert_bytes()
-    test_rust.test_find_primes()
-    test_rust.test_data_processor_class()
+    test_go_subprocess()
+    test_tcp_client()
+    test_rust_module()
+    
+    print("\n" + "=" * 60)
+    print("✅ Все тесты выполнены!")
