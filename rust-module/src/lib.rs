@@ -1,67 +1,57 @@
 use pyo3::prelude::*;
-use pyo3::types::PyBytes;
 
-/// Функция 1: Инверсия битов
 #[pyfunction]
-fn invert_bytes(py: Python, data: Vec<u8>) -> PyResult<PyObject> {
-    let mut result = data;
-    for byte in &mut result {
-        *byte = !*byte;
-    }
-    Ok(PyBytes::new(py, &result).into())
-}
-
-/// Функция 2: Поиск простых чисел (тяжёлые вычисления)
-#[pyfunction]
-fn find_primes(limit: usize) -> Vec<usize> {
-    let mut primes = Vec::new();
-    let mut is_prime = vec![true; limit + 1];
-    
-    for i in 2..=limit {
-        if is_prime[i] {
-            primes.push(i);
-            let mut j = i * i;
-            while j <= limit {
-                is_prime[j] = false;
-                j += i;
+fn fibonacci(n: u32) -> u64 {
+    match n {
+        0 => 0,
+        1 => 1,
+        _ => {
+            let mut a = 0;
+            let mut b = 1;
+            for _ in 2..=n {
+                let temp = a + b;
+                a = b;
+                b = temp;
             }
+            b
         }
     }
-    primes
 }
 
-/// Структура для экспорта в Python (как класс)
-#[pyclass]
-struct DataProcessor {
-    processed_count: u64,
-}
-
-#[pymethods]
-impl DataProcessor {
-    #[new]
-    fn new() -> Self {
-        DataProcessor { processed_count: 0 }
+#[pyfunction]
+fn is_prime(n: u32) -> bool {
+    if n <= 1 {
+        return false;
     }
-    
-    fn process(&mut self, data: Vec<u8>) -> PyResult<Vec<u8>> {
-        self.processed_count += 1;
-        let mut result = data;
-        for byte in &mut result {
-            *byte = !*byte;
+    if n <= 3 {
+        return true;
+    }
+    if n % 2 == 0 || n % 3 == 0 {
+        return false;
+    }
+    let mut i = 5;
+    while i * i <= n {
+        if n % i == 0 || n % (i + 2) == 0 {
+            return false;
         }
-        Ok(result)
+        i += 6;
     }
-    
-    fn get_count(&self) -> u64 {
-        self.processed_count
+    true
+}
+
+#[pyfunction]
+fn gcd(a: u64, b: u64) -> u64 {
+    if b == 0 {
+        a
+    } else {
+        gcd(b, a % b)
     }
 }
 
-/// Модуль Python
 #[pymodule]
-fn rust_processor(_py: Python, m: &PyModule) -> PyResult<()> {
-    m.add_function(wrap_pyfunction!(invert_bytes, m)?)?;
-    m.add_function(wrap_pyfunction!(find_primes, m)?)?;
-    m.add_class::<DataProcessor>()?;
+fn rust_math(_py: Python, m: &PyModule) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(fibonacci, m)?)?;
+    m.add_function(wrap_pyfunction!(is_prime, m)?)?;
+    m.add_function(wrap_pyfunction!(gcd, m)?)?;
     Ok(())
 }
