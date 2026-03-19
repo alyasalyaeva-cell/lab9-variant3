@@ -1,137 +1,105 @@
 package main
 
 import (
-    "encoding/binary"
     "encoding/json"
     "fmt"
     "io"
     "log"
-    "net/http"
+    "net"
     "os"
-    "sync"
-    "time"
 )
 
-type Task struct {
-    ID        int
-    Data      []byte
-    CreatedAt time.Time
+// Структура для JSON (Задание 3)
+type Numbers struct {
+    Values []int `json:"values"`
 }
 
-var taskQueue = make(chan Task, 100)
-var taskCounter int
-var mu sync.Mutex
-var results = make(map[int][]byte)
-
-func backgroundWorker() {
-    for task := range taskQueue {
-        log.Printf("Worker: processing task %d", task.ID)
-        time.Sleep(2 * time.Second)
-        
-        processed := make([]byte, len(task.Data))
-        for i, b := range task.Data {
-            processed[i] = ^b
-        }
-        
-        mu.Lock()
-        results[task.ID] = processed
-        mu.Unlock()
-    }
-}
-
-type NumbersInput struct {
-    Numbers []int `json:"numbers"`
-}
-
-type SumOutput struct {
+type Result struct {
     Sum int `json:"sum"`
 }
 
-func main() {
-    // Режим 1: Если есть данные в stdin - работаем как подпроцесс
-    fi, err := os.Stdin.Stat()
-    if err == nil && (fi.Mode()&os.ModeCharDevice) == 0 {
-        var input NumbersInput
-        if err := json.NewDecoder(os.Stdin).Decode(&input); err != nil {
-            log.Fatal("JSON decode error:", err)
-        }
-        
-        sum := 0
-        for _, n := range input.Numbers {
-            sum += n * n
-        }
-        
-        if err := json.NewEncoder(os.Stdout).Encode(SumOutput{Sum: sum}); err != nil {
-            log.Fatal("JSON encode error:", err)
-        }
-        return
-    }
-
-    // Режим 2: Запускаем HTTP сервер
-    go backgroundWorker()
-    
-    http.HandleFunc("/process", handleProcess)
-    http.HandleFunc("/result", handleResult)
-    
-    log.Println("HTTP server starting on :8080")
-    log.Fatal(http.ListenAndServe(":8080", nil))
-}
-
-func handleProcess(w http.ResponseWriter, r *http.Request) {
-    if r.Method != http.MethodPost {
-        http.Error(w, "Only POST allowed", http.StatusMethodNotAllowed)
-        return
-    }
-
-    data, err := io.ReadAll(r.Body)
+// Обработка JSON из stdin (Задание 3)
+func processJSON() {
+    var nums Numbers
+    err := json.NewDecoder(os.Stdin).Decode(&nums)
     if err != nil {
-        http.Error(w, "Failed to read body", http.StatusBadRequest)
-        return
-    }
-    defer r.Body.Close()
-
-    mu.Lock()
-    taskCounter++
-    taskID := taskCounter
-    mu.Unlock()
-
-    taskQueue <- Task{
-        ID:        taskID,
-        Data:      data,
-        CreatedAt: time.Now(),
+        log.Fatal("JSON decode error:", err)
     }
 
-    response := make([]byte, 8)
-    binary.LittleEndian.PutUint64(response, uint64(taskID))
-    w.Header().Set("Content-Type", "application/octet-stream")
-    w.WriteHeader(http.StatusAccepted)
-    w.Write(response)
+    sum := 0
+    for _, v := range nums.Values {
+        sum += v
+    }
+
+    json.NewEncoder(os.Stdout).Encode(Result{Sum: sum})
 }
 
-func handleResult(w http.ResponseWriter, r *http.Request) {
-    if r.Method != http.MethodGet {
-        http.Error(w, "Only GET allowed", http.StatusMethodNotAllowed)
+// Обработка TCP подключений (Задание 5)
+func handleTCPConnection(conn net.Conn) {
+    defer conn.Close()
+    
+    // Читаем данные от клиента
+    buffer := make([]byte, 1024)
+    n, err := conn.Read(buffer)
+    if err != nil {
+        if err != io.EOF {
+            log.Printf("Error reading: %v", err)
+        }
         return
     }
 
-    taskIDStr := r.URL.Query().Get("id")
-    if taskIDStr == "" {
-        http.Error(w, "Missing task ID", http.StatusBadRequest)
-        return
+    // Парсим числа
+    var nums []int
+    data := buffer[:n]
+    for i := 0; i < len(data); i++ {
+        if data[i] >= '0' && data[i] <= '9' {
+            num := 0
+            for i < len(data) && data[i] >= '0' && data[i] <= '9' {
+                num = num*10 + int(data[i]-'0')
+                i++
+            }
+            nums = append(nums, num)
+        }
     }
 
-    var taskID int
-    fmt.Sscanf(taskIDStr, "%d", &taskID)
-
-    mu.Lock()
-    result, exists := results[taskID]
-    mu.Unlock()
-
-    if !exists {
-        http.Error(w, "Task not found or not completed", http.StatusNotFound)
-        return
+    // Вычисляем сумму
+    sum := 0
+    for _, v := range nums {
+        sum += v
     }
 
-    w.Header().Set("Content-Type", "application/octet-stream")
-    w.Write(result)
+    // Отправляем результат
+    response := fmt.Sprintf("Sum: %d\n", sum)
+    conn.Write([]byte(response))
+}
+
+// TCP сервер
+func startTCPServer() {
+    listener, err := net.Listen("tcp", ":9000")
+    if err != nil {
+        log.Fatal("TCP server error:", err)
+    }
+    defer listener.Close()
+
+    log.Println("TCP server listening on :9000")
+
+    for {
+        conn, err := listener.Accept()
+        if err != nil {
+            log.Printf("Accept error: %v", err)
+            continue
+        }
+        go handleTCPConnection(conn)
+    }
+}
+
+func main() {
+    // Проверка режима работы
+    if len(os.Args) > 1 && os.Args[1] == "tcp" {
+        // Запуск TCP сервера
+        startTCPServer()
+    } else {
+        // Режим подпроцесса (Задание 3)
+        processJSON()
+    }
 }
