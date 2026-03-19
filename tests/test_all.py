@@ -84,14 +84,12 @@ class TestGoSubprocess:
     """Тест вызова Go бинаря как подпроцесса"""
     
     def test_go_subprocess_json(self):
-        """Запуск Go программы как подпроцесса с JSON"""
-        # Запускаем Go программу
         proc = subprocess.Popen(
-            ["go-server.exe"],
+            ["C:\\Users\\User\\lab9-variant3\\go-server\\go-server.exe"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            cwd="../go-server"
+            cwd="C:\\Users\\User\\lab9-variant3\\go-server"
         )
         
         # Отправляем JSON
